@@ -23,7 +23,7 @@ GL fence.
 starts out unsignaled and becomes signaled when the GPU reaches this point in the
 command stream, implying that all previous commands have completed.
 
-GL 동기화 객체는 GL 명령 스트림에 삽입된다. GPU가 명령 스트림에서 어떤 지점에 다다르면 unsignaled에서
+GL 명령 스트림에 삽입되는 GL 동기화 객체. GPU가 명령 스트림에서 어떤 지점에 다다르면 unsignaled에서
 시작해서 signaled로 바뀐다. 이 지점은 모든 이전 명령어들이 완료되었음을 의미한다.
 
 **Client Wait**: Block the client thread until a sync object becomes signaled,
@@ -72,10 +72,18 @@ reading to ensure correct output. A typical effect of wrong synchronization is
 that the output contains blank or incomplete results instead of the expected
 rendered sub-images, causing flickering or tearing.
 
+핵심 시나리오는 하나의 공유 리소스에 대해 읽기와 쓰기 접근을 동기화하는 것이다,
+예를 들어 이미지를 오프스크린 텍스쳐에 그리고 그 결과를 마지막 이미지에 함성한다고 하자.
+그리는 명령어들은 옳은 결과를 보장하기 위해 읽혀지기 전에 완료돼야 한다. 잘못된 동기화로 인한 일반적인 효과는 
+예상한 부분 이미지라기 보다는 결과가 빈 곳이나 불완전한 결과를 포함하는 것이다, 깜빡이거나 찢어짐을 일으킨다.
+
 "Completed" in this case means that the end result of using a resource as input
 will be equivalent to waiting for everything to finish rendering, but it does
 not necessarily mean that the GPU has fully finished all drawing operations at
 that time.
+
+이 경우 "완료"는 입력으로서 리소스를 사용한 결과가 렌더링을 끝마칠 모든 것을 기다린 것과 동일할 것이라는 걸 의미한다, 하지만 
+이것이 반드시 GPU가 완전히 모든 드로잉 명령들을 그 시점에 끝낸 것을 의미하지 않는다.
 
 ## Single GL context: no synchronization needed
 
@@ -85,12 +93,21 @@ processed in the order they are submitted. This is true both for local GL
 contexts (GL calls via ui/gl/ interfaces) and for a single command buffer GL
 context.
 
+공유 리소스에 대한 모든 접근이 동일한 GL 컨텍스트에서 발생한다면, 명시적인 동기화는 필요 없다.
+GL은 명령어들이 그들이 제출된 순서로 논리적으로 처리됨을 보장한다. 이것은 로컬 GL 컨텍스트나 단일 명령 버퍼 GL 컨텍스트 모두에 대해 사실이다.
+
+[궁금] GL 컨텍스트가 자체로 커맨드 큐를 갖나? 왜 스레드 하나만 얘기하나? GL 컨텍스트는 스레드마다 하나씩 밖에 지정할 수 없어서 그런 것 같기도 하다.
+
 ## Multiple driver-level GL contexts in the same share group: use GLFence
 
 A process can create multiple GL contexts that are part of the same share group.
 These contexts can be created in different threads within this process.
 
+한 프로세스는 동일한 공유 그룹에 속하는 여러 개의 GL 컨텍스트를 만들 수 있다.
+이 컨텍스트들은 이 프로세스 내의 다른 스레드들에서 생성될 수 있다. (같은 스레드에서 여러 개 못 만든단 얘기겠지)
+
 In this case, GL fences must be used for sequencing, for example:
+이 경우, GL 펜스가 시퀀싱을 위해 반드시 사용돼야 한다.
 
 1. Context A: draw image, create GLFence
 1. Context B: server wait or client wait for GLFence, read image
@@ -112,8 +129,13 @@ Many GL driver implementations are based on a per-thread command queue,
 with the effect that commands are processed in order even if they were issued
 from different contexts on that thread without explicit synchronization.
 
+많은 GL 드라이버 구현들이 스레드당 커맨드큐에 기반한다, 커맨드들은 순서대로 처리될 것인데, 심지어 그것들이 
+다른 컨텍스트들에서 발생했더라도 명시적인 동기화 없이 그 스레드에 대해서.
+
 This behavior is not part of the GL standard, and some driver implementations
 use a per-context command queue where this assumption is not true.
+
+이 동작은 GL 표준의 일부가 아니다, 그리고 어떤 드라이버 구현은 컨텍스트당 커맨드큐를 사용하므로 이 가정이 틀리다.
 
 See [issue 510232](http://crbug.com/510243#c23) for an example of a problematic
 sequence:
@@ -151,12 +173,20 @@ for Browser). Each IPC channel has multiple scheduling groups (also called
 streams), and each stream can contain multiple command buffers, which in turn
 contain a sequence of GL commands.
 
+크롬의 커맨드 버퍼 IPC 인터페이스는 여러 레이어를 사용한다.
+여러 개의 활성화된 IPC 채널들이 있다. 각 IPC 채널은 여러 개의 스케쥴링 그룹(스트림)들을 갖는다, 그리고 
+각 스트림은 여러 개의 커맨드 버퍼를 포함한다, 각각은 순서대로 GL 명령어들의 시퀀스를 하나씩 가진다. 
+(그림으로 그릴 수 있나? 왜 이렇게 층이 많아?)
+
 Command buffers in the same client-side share group must be in the same stream.
 Command scheduling granuarity is at the stream level, and a client can choose to
 create and use multiple streams with different stream priorities. Stream IDs are
 arbitrary integers assigned by the client at creation time, see for example the
 [ws::ContextProviderCommandBuffer](/services/ws/public/cpp/gpu/context_provider_command_buffer.h)
 constructor.
+
+동일한 크롬 사이드 쉐어 그룹의 커맨드 버퍼들은 반드시 동일한 스트림에 속해야 한다.
+커맨드 스케쥴링은 스트림 레벨이다, 그리고 하나의 클라이언트는 다른 스트림 우선순위를 갖고 여러 스트림들을 생성하고 사용하도록 선택할 수 있다.
 
 The CHROMIUM sync token is intended to order operations among command buffer GL
 instructions. It inserts an internal fence sync command in the stream, flushing
