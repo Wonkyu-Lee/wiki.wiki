@@ -4,38 +4,64 @@ Chrome supports multiple mechanisms for sequencing GPU drawing operations, this
 document provides a brief overview. The main focus is a high-level explanation
 of when synchronization is needed and which mechanism is appropriate.
 
+크롬은 GPU 드로잉 명령들을 정렬하기 위한 다양한 방법을 제공하는데 이 문서에서 간단히 훑어본다.
+언제 동기화가 필요한지, 어떤 방법이 적합한지에 개념적으로 설명하는데 초점을 맞춘다.
+
 [TOC]
 
 ## Glossary
+용어
 
 **GL Sync Object**: Generic GL-level synchronization object that can be in a
 "unsignaled" or "signaled" state. The only current implementation of this is a
 GL fence.
 
+일반적인 GL-레벨 동기화 객체. "unsignaled"나 "signaled" 상태 중 하나일 수 있다. 
+이에 대한 현재 구현은 GL 펜스 뿐이다.
+
 **GL Fence**: A GL sync object that is inserted into the GL command stream. It
 starts out unsignaled and becomes signaled when the GPU reaches this point in the
 command stream, implying that all previous commands have completed.
 
+GL 동기화 객체는 GL 명령 스트림에 삽입된다. GPU가 명령 스트림에서 어떤 지점에 다다르면 unsignaled에서
+시작해서 signaled로 바뀐다. 이 지점은 모든 이전 명령어들이 완료되었음을 의미한다.
+
 **Client Wait**: Block the client thread until a sync object becomes signaled,
 or until a timeout occurs.
+
+동기화 객체가 signaled가 되거나 타임아웃 발생할 때까지 클라이언트 스레드를 블락한다.
 
 **Server Wait**: Tells the GPU to defer executing commands issued after a fence
 until the fence signals. The client thread continues executing immediately and
 can continue submitting GL commands.
 
+GPU에게 펜스가 신호할 때까지 펜스 이후에 발생한 실행 커맨드들을 지연하라고 한다. 
+클라이언트 스레드는 즉시 이어서 실행하고 계속 GL 커맨드들을 제출할 수 있다.
+
+[궁금증] 펜스는 클라이언트가 임의로 심나?
+
 **CHROMIUM fence sync**: A command buffer specific GL fence that sequences
 operations among command buffer GL contexts without requiring driver-level
 execution of previous commands.
 
+명령버퍼-특화된 GL 펜스. 이전 명령어들이 드라이버 레벨에서 실행되길 요청하지 않고 명령버퍼 GL 컨텍스트들 사이에서 
+정렬된 GL 펜스
+
 **Native GL Fence**: A GL Fence backed by a platform-specific cross-process
 synchronization mechanism.
+
+플래폼-특화된 프로세스간 동기화 메커니즘에 의해 동작하는 GL 펜스
 
 **GPU Fence Handle**: An IPC-transportable object (typically a file descriptor)
 that can be used to duplicate a native GL fence into a different process's
 context.
 
+IPC 전달 가능 객체(일반적으로 파일 디스크립터). 이것은 네이티브 GL 펜스를 다른 프로세스의 컨텍스트로 복제하는데 사용될 수 있다.
+
 **GPU Fence**: A Chrome abstraction that owns a GPU fence handle representing a
 native GL fence, usable for cross-process synchronization.
+
+크롬 개념. 네이티브 GL 펜스에 대한 GPU 펜스 핸들을 갖고있으며 프로세스간 동기화에 사용 가능하다.
 
 ## Use case overview
 
